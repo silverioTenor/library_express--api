@@ -337,7 +337,7 @@ Access, refresh, and activation tokens use ES256 and persisted PostgreSQL sessio
 
 Four consecutive password failures lock an account for 30 minutes. A further failure after the lock expires blocks the identity. An authorized superior can unlock a subordinate; the sole super administrator has no self-service recovery endpoint. See the [operations runbook](OPERATIONS_RUNBOOK.md) for bootstrap, key rotation, activation-token reissue, unlock, and manual recovery procedures.
 
-V1 remains the framework-free API baseline. The `1.0.0` version marks its closure; v2 moves Library Express to Spring and begins with API/OpenAPI/E2E parity before new epics. The Internet Banking project follows that v2 baseline. See ADRs 0012–0014.
+V1 remains the framework-free API baseline. The `1.0.0` version marks its closure; v2 moves Library Express to Spring and begins with API/OpenAPI/E2E parity before new epics. See ADRs 0012–0014.
 
 ### Documentation
 

@@ -37,7 +37,7 @@ PO/Scrum Master: Claude · Dev: Silvério
 
 The epics from E8 onward were deliberately reordered and renumbered once, prior to E7's closure:
 
-- The Spring Boot migration epic, originally numbered E9, was removed from the original Library Express roadmap. ADR 0001 recorded the then-current plan to use Spring in Internet Banking; ADR 0014 supersedes that forward plan by requiring Library Express v2 parity before Internet Banking follows.
+- The Spring Boot migration epic, originally numbered E9, was removed from the original Library Express roadmap. ADR 0014 supersedes that forward plan by requiring Library Express v2 parity before new epics.
 - Customer Reputation, originally E10 and unordered, was renumbered to E8, moved ahead of Marco 2.
 - CD / Go Live, originally E8, was renumbered to E9.
 - Notifications was introduced as a new epic (E10).
@@ -124,11 +124,11 @@ First real deployment to production — on AWS (free tier / minimal-cost footpri
 
 Why does Go Live come after tests/Docker/persistence/CI/logging/API? The sequence tells a strong portfolio narrative: tested → containerized → persisted → automated → observable → exposed via a documented API → only then went to production — the way real teams operate. And why iterate *after* going live instead of finishing everything first? Because shipping a lean MVP and then evolving it live, through the same CI/CD gate every other change goes through, is a stronger and more realistic signal than a single big-bang release — it demonstrates comfort operating a system that's already serving traffic.
 
-Why raw tests and raw persistence before a framework? `@SpringBootTest`/Mockito and Spring Data JPA are abstractions over plain JUnit and plain JDBC. Doing the manual path first is deliberate: it forces understanding the mechanism underneath before a framework's convenience hides it. Library Express v2 will establish Spring-based API/OpenAPI/E2E parity first; the Internet Banking project follows that baseline, as recorded in ADR 0014.
+Why raw tests and raw persistence before a framework? `@SpringBootTest`/Mockito and Spring Data JPA are abstractions over plain JUnit and plain JDBC. Doing the manual path first is deliberate: it forces understanding the mechanism underneath before a framework's convenience hides it. Library Express v2 will establish Spring-based API/OpenAPI/E2E parity first, as recorded in ADR 0014.
 
 ### ⚙️ V2 — Spring migration and deferred epics
 
-V2 begins with a parity milestone: retain the v1 API behavior, OpenAPI contract, and E2E suite while moving Library Express to Spring. Only after parity passes can new v2 epics begin. E11, E12, E13, E17, and E18 are deferred to this phase; no external administrator accounts are created until tenant isolation is implemented. The Internet Banking project follows the v2 parity baseline.
+V2 begins with a parity milestone: retain the v1 API behavior, OpenAPI contract, and E2E suite while moving Library Express to Spring. Only after parity passes can new v2 epics begin. E11, E12, E13, E17, and E18 are deferred to this phase; no external administrator accounts are created until tenant isolation is implemented.
 
 ---
 

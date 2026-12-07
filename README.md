@@ -267,7 +267,7 @@ Production infrastructure includes Cloudflare, Nginx, Let's Encrypt, Amazon ECS,
 
 ### Version 1 closure
 
-Version `1.0.0` is the version that marks the close of the framework-free v1 API; the release must follow the documented release and rollout flow. Epics E11, E12, E13, E17, and E18 are moved to v2. V2 moves Library Express to Spring and starts with API/OpenAPI/E2E parity before new epics; the Internet Banking project follows that baseline. See ADRs 0012–0014. V1 deliberately has no tenant isolation, so do not create accounts for external organizations.
+Version `1.0.0` is the version that marks the close of the framework-free v1 API; the release must follow the documented release and rollout flow. Epics E11, E12, E13, E17, and E18 are moved to v2. V2 moves Library Express to Spring and starts with API/OpenAPI/E2E parity before new epics. See ADRs 0012–0014. V1 deliberately has no tenant isolation, so do not create accounts for external organizations.
 
 ## License
 
