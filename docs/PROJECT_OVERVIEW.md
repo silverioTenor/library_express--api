@@ -21,6 +21,8 @@ The main features are:
 - Mark overdue returns and make the book available again.
 - Return structured errors and trace identifiers.
 - Serve Swagger UI and an OpenAPI contract.
+- Authenticate internal users with ES256/JWKS session-bound tokens and authorize business routes by role.
+- Support invitation, account activation, token refresh/revocation, and account lockout/unlock.
 
 ## 3. Module Architecture
 
@@ -34,9 +36,12 @@ library_express--api
 │   ├── pom.xml
 │   └── src
 │       ├── main/java/org.libraryexpress.domain
+│       │   ├── auth (session entity, token ports and claims)
 │       │   ├── book (entity, value objects, gateway, repository, validator)
 │       │   ├── customer
+│       │   ├── identity (credentials, password policy and lockout state)
 │       │   ├── loan
+│       │   ├── user (staff profile, role and permissions)
 │       │   └── core (shared entities, enums, helpers, repository/validator interfaces)
 │       └── test/java/org.libraryexpress.domain (JUnit 5 — entity/contract tests)
 │
@@ -44,19 +49,21 @@ library_express--api
 │   ├── pom.xml
 │   └── src
 │       ├── main/java/org.libraryexpress.application
+│       │   ├── auth (authentication context, DTOs and use cases)
 │       │   ├── book (dto, mapper, usecase, validator)
 │       │   ├── customer (dto, mapper, usecase)
-│       │   └── loan (dto, usecase, validator)
+│       │   ├── loan (dto, usecase, validator)
+│       │   └── user (setup, invitation, activation-token reissue and unlock use cases)
 │       └── test/java/org.libraryexpress.application (JUnit 5 + Mockito — usecase tests, mocked repositories)
 │
 ├── infrastructure
 │   ├── pom.xml
 │   └── src
 │       ├── main/java/org.libraryexpress.infrastructure
-│       │   ├── api (embedded HTTP server, router, controllers, central exception handler, OpenAPI)
+│       │   ├── api (embedded HTTP server, router, auth guards, controllers, exception handler, OpenAPI)
 │       │   ├── config
 │       │   ├── exception
-│       │   ├── gateway (external HTTP clients — Google Books adapter, fake adapter for tests)
+│       │   ├── gateway (Google Books and AWS Secrets Manager adapters)
 │       │   └── repository (JDBC implementations, backed by PostgreSQL)
 │       └── test/java/org.libraryexpress.infrastructure
 │           ├── unit (@UnitTest)
@@ -322,6 +329,16 @@ Route modules separate resources:
 - Structured JSON error responses.
 - `X-Trace-Id` on every response.
 
+### Authentication and v1 authorization
+
+Business and user-management endpoints require `Authorization: Bearer <access-token>`. Login, refresh, activation, `/docs`, `/openapi.json`, and `/.well-known/jwks.json` are public. The one-time `POST /setup/super-admin` bootstrap uses `X-Setup-Token`.
+
+Access, refresh, and activation tokens use ES256 and persisted PostgreSQL sessions. Public verification keys are exposed through JWKS. Passwords are hashed with Argon2id; credentials and lockout state belong to `Identity`, separate from the staff profile and role in `User`. Roles are internal to a single library: `SA`, `ADMIN`, `SUPERVISOR`, and `OPERATOR`. V1 has no tenant isolation; no external administrator accounts may be created.
+
+Four consecutive password failures lock an account for 30 minutes. A further failure after the lock expires blocks the identity. An authorized superior can unlock a subordinate; the sole super administrator has no self-service recovery endpoint. See the [operations runbook](OPERATIONS_RUNBOOK.md) for bootstrap, key rotation, activation-token reissue, unlock, and manual recovery procedures.
+
+V1 remains the framework-free API baseline. The `1.0.0` version marks its closure; v2 moves Library Express to Spring and begins with API/OpenAPI/E2E parity before new epics. The Internet Banking project follows that v2 baseline. See ADRs 0012–0014.
+
 ### Documentation
 
 The API exposes:
@@ -356,7 +373,7 @@ Configuration is resolved with this precedence:
 3. Local `.env` file
 4. `application.properties`
 
-Important configuration includes API port, application environment, PostgreSQL credentials, HikariCP settings, and Google Books API key.
+Important configuration includes API port, application environment, PostgreSQL credentials, HikariCP settings, Google Books API key, `JWT_SECRET`, `AWS_SECRET_ID`, and `AWS_SECRET_NAME`. The JWT secret is mandatory outside `development` and `test`; those local/test environments can use an ephemeral key. Production secrets are injected through ECS task configuration and AWS Secrets Manager. Authentication and password-hashing property defaults are documented in the root README.
 
 ## 12. Patterns and Design Practices
 
@@ -502,6 +519,8 @@ The tag triggers:
 2. Image publication to Amazon ECR.
 3. Deployment to an Amazon ECS service.
 
+The current CD workflow tags the Docker image with the Git tag value. The v1 release procedure, rollout checks, and smoke-test steps are documented in the [operations runbook](OPERATIONS_RUNBOOK.md).
+
 ### Production infrastructure
 
 The production design includes:
@@ -537,6 +556,15 @@ The initial observability scope is request correlation and structured logging ra
 
 | Resource | Method | Path | Purpose |
 |---|---|---|---|
+| Authentication | POST | `/auth/login` | Authenticate by email and password |
+| Authentication | POST | `/auth/refresh` | Renew tokens for the existing session |
+| Authentication | POST | `/auth/logout` | Revoke the current session |
+| Authentication | POST | `/auth/activate` | Activate an invited account |
+| Users | POST | `/users` | Create an internal user and issue an activation token |
+| Users | POST | `/users/{id}/activation-token` | Reissue an activation token |
+| Users | POST | `/users/{id}/unlock` | Unlock a blocked subordinate |
+| Setup | POST | `/setup/super-admin` | Create the first super administrator once |
+| JWKS | GET | `/.well-known/jwks.json` | Publish public signing keys |
 | Books | POST | `/books` | Register manually or by metadata lookup |
 | Books | GET | `/books/{isbn}` | Find a book by ISBN |
 | Books | GET | `/books` | Search paginated books |
@@ -563,6 +591,9 @@ The `docs/adr` directory records the major decisions:
 - AWS infrastructure
 - Cloudflare edge security
 - Book metadata lookup and API refinement
+- JDBC transaction boundaries and explicit row locking (ADR 0012)
+- ES256/JWKS authentication, Argon2id, session-bound tokens, and lockout (ADR 0013)
+- V1 closure and Spring v2 parity baseline (ADR 0014)
 
 The architecture should evolve through ADRs and backlog items rather than through isolated implementation decisions.
 

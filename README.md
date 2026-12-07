@@ -93,13 +93,13 @@ http://localhost:3000
 
 List endpoints accept zero-based `page` and `limit` parameters. API responses use structured JSON errors and include `X-Trace-Id`.
 
-All book, customer, loan, and user-management requests require `Authorization: Bearer <accessToken>`. Login, refresh, activation, documentation, and JWKS are public; super-admin setup requires `X-Setup-Token`. Responses that contain a token are marked `Cache-Control: no-store`.
+All book, customer, loan, and user-management requests require an access token in `Authorization: Bearer <access-token>`. Login, refresh, activation, documentation, and JWKS are public; first super-admin setup requires `X-Setup-Token`. Token-bearing responses use `Cache-Control: no-store`.
 
 ### Authentication and roles
 
-The first super administrator is created once through `/setup/super-admin`. Set `AWS_SECRET_NAME` to the JSON field containing the setup token (for example, `SA_TOKEN`), set `AWS_SECRET_ID` to the secret identifier, and send the matching `X-Setup-Token`. In production, the gateway secret is read at request time from AWS Secrets Manager.
+Create the first super administrator exactly once through `POST /setup/super-admin`. The request must include the bootstrap secret in `X-Setup-Token`. In production, `AWS_SECRET_ID` identifies the AWS Secrets Manager JSON secret, and `AWS_SECRET_NAME` selects the field containing the bootstrap token (for example, `SA_TOKEN`). In local development, set `AWS_SECRET_ID` to the bootstrap token value; use a throwaway local value and never commit it. The bootstrap endpoint refuses the request after a super administrator exists.
 
-An administrator invites a colleague through `POST /users`; the account is created in `PENDING_ACTIVATION` and the response contains a single-use activation token valid for 12 hours by default. The invited person submits that token and their own policy-compliant password to `POST /auth/activate`. Tokens are never persisted. Reissuing an activation token revokes its predecessor.
+An authorized administrator invites a colleague through `POST /users`; the account is created in `PENDING_ACTIVATION` and the response contains a single-use activation token valid for 12 hours by default. The invited person submits that token and a policy-compliant password (12–128 characters, excluding the password denylist) to `POST /auth/activate`. Tokens are never persisted. Reissuing an activation token revokes its predecessor.
 
 | Role | User administration | Books | Customers | Loans |
 |---|---|---|---|---|
@@ -108,17 +108,17 @@ An administrator invites a colleague through `POST /users`; the account is creat
 | `SUPERVISOR` | None | Read/write | Manage | Manage |
 | `OPERATOR` | None | Read | Manage | Manage |
 
-Access and refresh tokens are bound to one authentication session. Sessions have a fixed 12-hour deadline; refresh never extends it. Logging out revokes the session immediately. Four consecutive failed passwords lock an active account for 30 minutes; the next failed attempt after that lock expires blocks the account. An authorized superior can unlock a blocked account without changing its password.
+Access, refresh, and activation tokens are signed using ES256 and bound to persisted sessions. Access and refresh tokens last 60 minutes by default; an authentication session has a fixed 12-hour deadline that refresh never extends. Logging out revokes the session immediately. Four consecutive failed passwords lock an active account for 30 minutes; a fifth failure after the lock expires blocks the account. An authorized superior can unlock a blocked subordinate without changing its password. The sole super administrator has no self-service unlock or password-reset endpoint; see the [operations runbook](docs/OPERATIONS_RUNBOOK.md) for controlled manual recovery.
 
-To generate a local ES256 keyset:
+To run locally without a key, leave `JWT_SECRET` empty and use `APP_ENV=development` (the default) or `APP_ENV=test`; the application creates an ephemeral ES256 key pair. Tokens stop working when the process restarts. If you want to supply a generated key for one local launch:
 
 ```bash
 JWT_SECRET="$(scripts/generate-jwt-secret.sh)" mvn exec:java
 ```
 
-The script prints one-line JSON with a private P-256 `current` JWK and `previous: null`. Keep this value in a private local secret store; do not commit it. The generated key is ephemeral if not saved, so restarting with a new value invalidates existing tokens. Production requires `JWT_SECRET` to be configured as a keyset containing `current` and the prior public JWK during rotation. `jwt.activation-audience` and `jwt.activation-ttl-minutes` configure activation tokens; the default lifetime is 720 minutes.
+The command generates a fresh key for that process; restarting without saving and reusing the value invalidates existing tokens. The script prints one-line JSON with a private P-256 `current` JWK and `previous: null`. Keep this value private and do not commit it. Production requires `JWT_SECRET` to contain a keyset with the current private key and, during rotation, the previous public key. Use the [runbook](docs/OPERATIONS_RUNBOOK.md) to rotate keys without invalidating outstanding tokens. The activation audience is `library-express-activation` and its lifetime defaults to 720 minutes.
 
-The supported owner and staff roles in v1 are for one library. External administrators must not be invited until tenant isolation is implemented in v2.
+The supported owner and staff roles in v1 are for one library. Do not create accounts for external administrators until tenant isolation is implemented in v2.
 
 - Swagger UI: `/docs`
 - OpenAPI JSON: `/openapi.json`
@@ -141,11 +141,31 @@ DB_NAME=dev_library_express
 DB_USER=postgres
 DB_PASSWORD=postgres
 GOOGLE_BOOKS_API_KEY=
+AWS_SECRET_ID=
+AWS_SECRET_NAME=SA_TOKEN
+JWT_SECRET=
 ```
 
 Use `.env.example` as a starting point.
 
-`APP_ENV` supports `prod`, `test`, and local values such as `development`. The `test` profile uses a fake Google Books gateway. `JWT_SECRET` is required in production and is an EC P-256 JWK keyset; local development and tests can use an ephemeral key. `AWS_SECRET_ID` identifies the gateway secret and `AWS_SECRET_NAME` selects its setup-token property.
+`APP_ENV` supports `prod`, `test`, and local values such as `development`. The `test` profile uses a fake Google Books gateway. `JWT_SECRET` is required outside `development` and `test`; it must be a JSON EC P-256 keyset with `current` (private JWK) and optional `previous` (public JWK). `AWS_SECRET_ID` is the production Secrets Manager secret identifier and `AWS_SECRET_NAME` is the JSON field containing the bootstrap token. In local development, `AWS_SECRET_ID` supplies the bootstrap token value directly.
+
+Authentication tuning is configured in `infrastructure/src/main/resources/application.properties`:
+
+| Property | Default | Purpose |
+|---|---:|---|
+| `jwt.issuer` | `library-express` | JWT issuer |
+| `jwt.access-audience` | `library-express-api` | Access-token audience |
+| `jwt.refresh-audience` | `library-express-auth` | Refresh-token audience |
+| `jwt.activation-audience` | `library-express-activation` | Activation-token audience |
+| `jwt.access-ttl-minutes` | `60` | Access-token lifetime |
+| `jwt.refresh-ttl-minutes` | `60` | Refresh-token lifetime |
+| `jwt.activation-ttl-minutes` | `720` | Activation-token lifetime |
+| `argon2.memory-kib` | `19456` | Argon2id memory cost |
+| `argon2.iterations` | `2` | Argon2id time cost |
+| `argon2.parallelism` | `1` | Argon2id parallelism |
+| `auth.hash.max-concurrency` | `2` | Maximum concurrent password hashes/verifications |
+| `auth.hash.queue-timeout-ms` | `500` | Maximum wait for a hashing slot |
 
 ## Run Locally
 
@@ -243,10 +263,11 @@ Production infrastructure includes Cloudflare, Nginx, Let's Encrypt, Amazon ECS,
 - [Project overview](docs/PROJECT_OVERVIEW.md)
 - [Engineering backlog](docs/BACKLOG.md)
 - [Architecture Decision Records](docs/adr/)
+- [Operations runbook](docs/OPERATIONS_RUNBOOK.md)
 
 ### Version 1 closure
 
-Version `1.0.0` closes the framework-free v1 API. Epics E11, E12, E13, E17, and E18 are deferred to v2. The next project iteration will move to Spring and begin with API/OpenAPI/E2E parity before adding new features; see ADRs 0012 and 0014. V1 deliberately has no tenant isolation, so no accounts for external organizations should be created.
+Version `1.0.0` is the version that marks the close of the framework-free v1 API; the release must follow the documented release and rollout flow. Epics E11, E12, E13, E17, and E18 are moved to v2. V2 moves Library Express to Spring and starts with API/OpenAPI/E2E parity before new epics; the Internet Banking project follows that baseline. See ADRs 0012–0014. V1 deliberately has no tenant isolation, so do not create accounts for external organizations.
 
 ## License
 

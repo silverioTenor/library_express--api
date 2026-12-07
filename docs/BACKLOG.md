@@ -29,7 +29,7 @@ PO/Scrum Master: Claude · Dev: Silvério
 | E13 | Notifications (loan created / completed / overdue) | ⏭️ Moved to v2 |
 | E14 | Edge Security — Cloudflare (DNS, TLS, origin lock, WAF, rate limiting) | ✅ Done (Sprint 10) — ADR 0010 |
 | E15 | Domain & API Refinement (flow corrections, auditing fields, book metadata lookup, factory pattern) | ✅ Done (Sprint 11) — ADR 0011 |
-| E16 | Authentication & RBAC (JWT ES256, refresh/logout, brute-force protection) | ✅ Done (Sprint 12) — ADR 0012 |
+| E16 | Authentication & RBAC (JWT ES256, refresh/logout, brute-force protection) | ✅ Done (Sprint 12) — ADR 0013 |
 | E17 | Multi-tenancy (tenant isolation, tenant management) | ⏭️ Moved to v2 |
 | E18 | Additional post-v1 product scope | ⏭️ Moved to v2 |
 
@@ -37,7 +37,7 @@ PO/Scrum Master: Claude · Dev: Silvério
 
 The epics from E8 onward were deliberately reordered and renumbered once, prior to E7's closure:
 
-- The Spring Boot migration epic, originally numbered E9, was removed from the Library Express roadmap entirely — not deferred, descoped. Spring adoption moved to the next project (Internet Banking), built Spring-first from day one. Full rationale: ADR 0001.
+- The Spring Boot migration epic, originally numbered E9, was removed from the original Library Express roadmap. ADR 0001 recorded the then-current plan to use Spring in Internet Banking; ADR 0014 supersedes that forward plan by requiring Library Express v2 parity before Internet Banking follows.
 - Customer Reputation, originally E10 and unordered, was renumbered to E8, moved ahead of Marco 2.
 - CD / Go Live, originally E8, was renumbered to E9.
 - Notifications was introduced as a new epic (E10).
@@ -61,10 +61,10 @@ After Marco 2, the public API was identified as having no authentication and no 
 
 - **E14 (Edge Security)** is pure infrastructure and runs first: it is small, it protects the already-public API immediately, and the client-IP trust required by E16's brute-force protection depends on its origin lock.
 - **E15 (Domain & API Refinement)** runs before E16/E17 on purpose: E17 migrates every business table, and E16 applies permissions per route. Auditing columns, `closed_at`, the unified listing routes, and the stable response contract must exist *before* those two epics so the same tables and routes are not touched twice.
-- **E16 (Authentication & RBAC)** precedes **E17 (Multi-tenancy)** because the `tenant_id` travels as a JWT claim.
+- **E16 (Authentication & RBAC)** precedes tenant isolation so v1 has an explicit internal-user security boundary before any external accounts are considered.
 - **Safeguard for v1:** only the super administrator can create administrators, and **no admin for an external person is created until E17 closes in v2** — otherwise there would be authentication without data isolation.
 
-Rationale is recorded in the ADRs listed in section 5 (ADR 0010 for E14; the others as each epic closes).
+Rationale is recorded in the ADRs listed in section 5 (ADR 0010 for E14, ADR 0013 for E16, and ADR 0014 for v1 closure).
 
 ### E15 closure note
 
@@ -104,11 +104,12 @@ Theme sequence:
 6. ~~Marco 2 — Go Live (E10)~~ ✅ done
 7. Edge security — Cloudflare (E14) ✅ done
 8. Domain & API refinement (E15) ✅ done
-9. Authentication & RBAC (E16)
-10. Multi-tenancy (E17)
-11. Log evolution — full observability with Prometheus/Grafana (E11)
-12. Overdue enforcement evolution (E12)
-13. Notifications (E13)
+9. Authentication & RBAC (E16) ✅ done
+10. V1 closure and operations documentation (E16 closure) ✅ documented; release/rollout remains a separate release action
+11. Multi-tenancy (E17) ⏭️ moved to v2
+12. Log evolution — full observability with Prometheus/Grafana (E11) ⏭️ moved to v2
+13. Overdue enforcement evolution (E12) ⏭️ moved to v2
+14. Notifications (E13) ⏭️ moved to v2
 
 ---
 
@@ -117,18 +118,17 @@ Theme sequence:
 Database chosen: PostgreSQL. Local development and CI (E6/E7) use it via pure JDBC, no ORM. Production (E10) uses a managed serverless Postgres provider (Neon) instead of AWS RDS — see E10's decisions on record below and ADR 0009 (drafted during E10 execution).
 
 **🚀 Marco 2 — Go Live**
-First real deployment to production — on AWS (free tier / minimal-cost footprint). Delivered together: the CD pipeline (E10), real persistence (E6, already in place; production instance provided by Neon), and the REST API without a framework (`com.sun.net.httpserver.HttpServer`, no Spring — this project stays framework-free for its entire lifecycle, see ADR 0001), documented via Swagger/OpenAPI (E9, already in place). The deployment "counts" once there is a real HTTP service receiving traffic, backed by real persisted data, with structured logging (E8) already active.
+First real deployment to production — on AWS (free tier / minimal-cost footprint). Delivered together: the CD pipeline (E10), real persistence (E6, already in place; production instance provided by Neon), and the REST API without a framework (`com.sun.net.httpserver.HttpServer`), documented via Swagger/OpenAPI (E9, already in place). The deployment "counts" once there is a real HTTP service receiving traffic, backed by real persisted data, with structured logging (E8) already active. V1 remains framework-free; see ADR 0014 for the v2 direction.
 
 **Deliberately excluded from Marco 2's scope:** automatic overdue enforcement, loan restriction, and settlement/late fees (E12), and full observability via Prometheus/Grafana (E11). These ship *after* Go-Live, as live iterations exercising the CD pipeline — the same pattern the project always intended for Notifications (E13), now extended to business-logic evolution and observability as well.
 
 Why does Go Live come after tests/Docker/persistence/CI/logging/API? The sequence tells a strong portfolio narrative: tested → containerized → persisted → automated → observable → exposed via a documented API → only then went to production — the way real teams operate. And why iterate *after* going live instead of finishing everything first? Because shipping a lean MVP and then evolving it live, through the same CI/CD gate every other change goes through, is a stronger and more realistic signal than a single big-bang release — it demonstrates comfort operating a system that's already serving traffic.
 
-Why raw tests and raw persistence before a framework? `@SpringBootTest`/Mockito and Spring Data JPA are abstractions over plain JUnit and plain JDBC. Doing the manual path first is deliberate: it forces understanding the mechanism underneath before a framework's convenience hides it. That abstraction is deliberately exercised in the next project (Internet Banking, Spring Boot from day one) rather than inside Library Express — see ADR 0001 for why the Spring migration was removed from this project's own roadmap instead of just being deferred.
+Why raw tests and raw persistence before a framework? `@SpringBootTest`/Mockito and Spring Data JPA are abstractions over plain JUnit and plain JDBC. Doing the manual path first is deliberate: it forces understanding the mechanism underneath before a framework's convenience hides it. Library Express v2 will establish Spring-based API/OpenAPI/E2E parity first; the Internet Banking project follows that baseline, as recorded in ADR 0014.
 
-### ⚙️ Phase 3 — Professional Software Engineering
+### ⚙️ V2 — Spring migration and deferred epics
 
-Goal: deepen engineering practices on a system that has been in production since Marco 2 — security, observability, performance, scalability, documentation.
-Scope: not yet formalized into epics (future backlog). Most of what would traditionally live here (observability, iterative business-logic evolution against a live system) has been pulled forward into Phase 2 as E11–E13, since the project's terminal roadmap ends at E13 with only maintenance-level adjustments afterward — see ADR 0001.
+V2 begins with a parity milestone: retain the v1 API behavior, OpenAPI contract, and E2E suite while moving Library Express to Spring. Only after parity passes can new v2 epics begin. E11, E12, E13, E17, and E18 are deferred to this phase; no external administrator accounts are created until tenant isolation is implemented. The Internet Banking project follows the v2 parity baseline.
 
 ---
 
@@ -172,15 +172,16 @@ Ideas surfaced during refinement that were deliberately **not** turned into epic
 
 ---
 
-## 5. ADRs planned (numbering provisional)
+## 5. ADRs and planned decisions
 
 | ADR | Subject | Epic |
 | --- | --- | --- |
 | 0010 | Roadmap resequencing (E14–E17 ahead of E11–E13) + Cloudflare edge decisions | E14 — ✅ Accepted |
 | 0011 | Book metadata lookup (Google Books only), creation contract, factory pattern, schema consolidation | E15 — ✅ Accepted |
-| 0012 | Authentication: ES256/JWKS, Argon2id, session-bound activation/access/refresh tokens, brute-force backoff | E16 |
-| 0013 | Multi-tenancy model: discriminator column, explicit `TenantId`, composite FKs | E17 — v2 |
-| 0014 | Close v1 and establish the Spring-based v2 parity baseline | E16 closure |
+| 0012 | JDBC transactions, transaction-bound connections, conditional updates, and explicit row locking | US-1609 / persistence — ✅ Accepted |
+| 0013 | Authentication: ES256/JWKS, Argon2id, session-bound activation/access/refresh tokens, fixed lockout and unlock | E16 — ✅ Accepted |
+| 0014 | Close v1, supersede ADR 0001 for the forward direction, and establish Spring-based v2 parity before new epics | E16 closure — ✅ Accepted |
+| 0015 | Multi-tenancy model: discriminator column, explicit `TenantId`, composite foreign keys | E17 — planned for v2 |
 
 ADR 0006 also received Amendment 3 in E15 (`updated_at` maintained by a database trigger).
 
@@ -191,7 +192,7 @@ ADR 0006 also received Amendment 3 in E15 (`updated_at` maintained by a database
 Follows SemVer (`MAJOR.MINOR.PATCH`):
 
 - `0.y.z` while the project is in early development — internal contracts (architecture, persistence, framework) may still change without notice.
-- `1.0.0` closes v1 after E16; future work proceeds in v2.
+- `1.0.0` is the release version marking the close of v1 after E16; future epics proceed in v2. Do not treat this convention as evidence that a release has already been published.
 - `alpha`/`beta`/`rc` suffixes only make sense from Marco 2 onward (once the REST API exists).
 - `SNAPSHOT` in `pom.xml` during ongoing development; tags/releases use the clean version.
 
@@ -211,7 +212,7 @@ Follows SemVer (`MAJOR.MINOR.PATCH`):
 
 ---
 
-**Last update:** E16 (Authentication & RBAC) closes v1 with ES256/JWKS sessions, account activation, role-based authorization, refresh/logout, and lockout/unlock (ADR 0012). E11–E13 and E17–E18 move to v2. V1 does not isolate tenants; do not create administrator accounts for external organizations. ADR 0014 supersedes ADR 0001 with the v2 direction.
+**Last update:** E16 (Authentication & RBAC) and its closure documentation record ES256/JWKS sessions, Argon2id, account activation, role-based authorization, refresh/logout, lockout/unlock, and operational recovery (ADRs 0012–0014 and `docs/OPERATIONS_RUNBOOK.md`). E11–E13 and E17–E18 move to v2. V1 does not isolate tenants; do not create administrator accounts for external organizations. ADR 0014 supersedes ADR 0001 for the post-v1 direction. The `1.0.0` release and production rollout remain separate release actions.
 
 ---
 
